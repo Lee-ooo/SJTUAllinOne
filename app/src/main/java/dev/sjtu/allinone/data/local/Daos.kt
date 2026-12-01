@@ -76,8 +76,8 @@ interface CourseDao {
 
 @Dao
 interface AssignmentDao {
-    @Query("SELECT * FROM assignments WHERE accountId=:accountId")
-    fun observe(accountId: String): Flow<List<AssignmentEntity>>
+    @Query("SELECT * FROM assignments WHERE accountId=:accountId AND missing=0")
+    fun observeVisible(accountId: String): Flow<List<AssignmentEntity>>
 
     @Query("SELECT * FROM assignments WHERE accountId=:accountId AND id=:id")
     suspend fun byId(accountId: String, id: String): AssignmentEntity?

@@ -39,7 +39,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,15 +75,12 @@ fun AssignmentScreen(viewModel: MainViewModel, initialAssignmentId: String?) {
     val operation by viewModel.operation.collectAsState()
     var mode by remember { mutableStateOf(ViewMode.DDL) }
     var filter by remember { mutableStateOf(DoneFilter.PENDING) }
-    var selected by remember { mutableStateOf<AssignmentEntity?>(null) }
+    var selectedId by remember(initialAssignmentId) { mutableStateOf(initialAssignmentId) }
     var adding by remember { mutableStateOf(false) }
     val now by rememberSchoolNow()
     val visible = assignments.filter { item ->
         val done = item.isDone()
         when (filter) { DoneFilter.ALL -> true; DoneFilter.PENDING -> !done; DoneFilter.DONE -> done }
-    }
-    LaunchedEffect(initialAssignmentId, assignments) {
-        if (initialAssignmentId != null && selected == null) selected = assignments.firstOrNull { it.id == initialAssignmentId }
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -107,19 +103,19 @@ fun AssignmentScreen(viewModel: MainViewModel, initialAssignmentId: String?) {
         } else if (visible.isEmpty()) {
             EmptyState("当前筛选下没有任务", "切换上方完成状态筛选查看其他任务。")
         } else if (mode == ViewMode.DDL) {
-            DeadlineList(visible, now, onClick = { selected = it })
+            DeadlineList(visible, now, onClick = { selectedId = it.id })
         } else {
-            CourseAssignmentList(visible, onClick = { selected = it })
+            CourseAssignmentList(visible, onClick = { selectedId = it.id })
         }
     }
-    selected?.let {
-        AssignmentDetailDialog(it, savingEnabled = !operation.busy, onDismiss = { selected = null },
+    assignments.firstOrNull { it.id == selectedId }?.let {
+        AssignmentDetailDialog(it, savingEnabled = !operation.busy, onDismiss = { selectedId = null },
             onSave = { updated, deadlineEdit ->
                 if (!viewModel.operation.value.busy) {
                     viewModel.saveAssignment(updated, deadlineEdit)
-                    selected = null
+                    selectedId = null
                 }
-            }, onDelete = if (it.source == "local") {{ viewModel.deleteAssignment(it.id); selected = null }} else null)
+            }, onDelete = if (it.source == "local") {{ viewModel.deleteAssignment(it.id); selectedId = null }} else null)
     }
     if (adding) {
         NewAssignmentDialog(onDismiss = { adding = false }, onSave = { name, course, due, notes ->
@@ -184,7 +180,7 @@ private fun AssignmentCard(item: AssignmentEntity, onClick: (AssignmentEntity) -
             Text(item.name, fontWeight = FontWeight.SemiBold)
             Text(item.courseName, style = MaterialTheme.typography.bodySmall)
             Text(item.dueAt?.let { "截止：${formatDateTime(it)}" } ?: "无截止时间",
-                color = if (item.missing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (item.isPlatformSubmitted()) AssistChip(onClick = { onClick(item) }, label = { Text("平台已提交") })
@@ -251,7 +247,6 @@ private fun AssignmentDetailDialog(
                 Text("平台状态：${item.workflowState}${item.submittedAt?.let { " · ${formatDateTime(it)}" }.orEmpty()}")
             } else Text("平台状态：未提交（本地勾选不会提交到 Canvas）")
             if (item.late) Text("平台标记：迟交")
-            if (item.missing) Text("平台标记：缺失", color = MaterialTheme.colorScheme.error)
             if (item.excused) Text("平台标记：已免除")
             if (item.redoRequest) Text("平台标记：要求重交")
             if (plainDescription.isNotBlank()) Text(plainDescription, style = MaterialTheme.typography.bodyMedium)

@@ -66,7 +66,7 @@ object ReminderScheduler {
         val name = "assignment-${assignment.id}"
         manager.cancelUniqueWork(name)
         context.getSystemService(NotificationManager::class.java).cancel(assignment.id.hashCode())
-        if (assignment.isDone()) return
+        if (assignment.missing || assignment.isDone()) return
         val reminderAt = assignment.reminderAt ?: return
         val delay = reminderAt - System.currentTimeMillis()
         if (delay < 0) return
@@ -93,7 +93,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val account = inputData.getString("accountId") ?: container.activeAccount
         if (account != container.activeAccount) return Result.success()
         val assignment = container.db.assignments().byId(container.activeAccount, id) ?: return Result.success()
-        if (assignment.isDone() || assignment.reminderAt == null ||
+        if (assignment.missing || assignment.isDone() || assignment.reminderAt == null ||
             assignment.reminderAt != inputData.getLong("reminderAt", assignment.reminderAt ?: -1)) return Result.success()
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
                 applicationContext, android.Manifest.permission.POST_NOTIFICATIONS,

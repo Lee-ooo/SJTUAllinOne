@@ -5,6 +5,7 @@ import dev.sjtu.allinone.data.local.*
 import dev.sjtu.allinone.data.remote.*
 import dev.sjtu.allinone.domain.DeadlineEdit
 import java.time.Instant
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
@@ -43,6 +44,33 @@ class RepositorySyncTest {
             SessionCookieJar(context, "oc.sjtu.edu.cn", "canvas") { account }, { account }, {})
     }
     @After fun teardown() { db.close() }
+
+    @Test fun `cached missing assignments stay hidden until Canvas clears the flag`(): Unit = runBlocking {
+        val dao = db.assignments()
+        val id = stableId(account, "canvas", "1", "10")
+        val cached = AssignmentEntity(id, account, "canvas", "1", "课程", remoteId = "10",
+            name = "作业", dueAt = 0L, missing = true, localCompleted = true, notes = "备注", updatedAt = 0)
+        dao.insert(listOf(cached, cached.copy(id = "local", source = "local", missing = false)))
+        assertEquals(listOf("local"), dao.observeVisible(account).first().map { it.id })
+
+        var missing = true
+        respond = { request ->
+            if (request.url.encodedPath == "/api/v1/courses") reply(request, """[{"id":1,"name":"课程"}]""")
+            else reply(request, """[
+                {"id":10,"name":"作业","due_at":"2099-01-01T00:00:00Z","submission":{"missing":$missing}},
+                {"id":11,"name":"没有日期","submission":{"missing":true,"workflow_state":"graded"}},
+                {"id":12,"name":"正常逾期","due_at":"2020-01-01T00:00:00Z","submission":{"missing":false}}
+            ]""")
+        }
+        repository.syncAssignments()
+        assertEquals(setOf("local", stableId(account, "canvas", "1", "12")),
+            dao.observeVisible(account).first().map { it.id }.toSet())
+        missing = false
+        repository.syncAssignments()
+        val restored = dao.observeVisible(account).first().single { it.id == id }
+        assertTrue(restored.localCompleted)
+        assertEquals("备注", restored.notes)
+    }
 
     @Test fun `partial Canvas pagination failure preserves failed courses and local settings`(): Unit = runBlocking {
         val stable = stableId(account, "canvas", "1", "10")

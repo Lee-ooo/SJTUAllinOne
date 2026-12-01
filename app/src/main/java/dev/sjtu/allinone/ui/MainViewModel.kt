@@ -49,7 +49,7 @@ class MainViewModel(private val app: Application) : ViewModel() {
             courses.map { Course(it, byId[it.id]) }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val assignments = accountId.flatMapLatest { container.db.assignments().observe(it) }
+    val assignments = accountId.flatMapLatest { container.db.assignments().observeVisible(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val exams = accountId.flatMapLatest { container.db.academics().observeExams(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
