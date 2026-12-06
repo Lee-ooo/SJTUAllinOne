@@ -45,6 +45,28 @@ class RepositorySyncTest {
     }
     @After fun teardown() { db.close() }
 
+    @Test fun `Canvas assignments use the earliest due or lock date`(): Unit = runBlocking {
+        val early = "2026-11-04T00:00:00Z"
+        val late = "2026-11-05T00:00:00Z"
+        respond = { request ->
+            when (request.url.encodedPath) {
+                "/api/v1/courses" -> reply(request, """[{"id":1,"name":"课程"}]""")
+                "/api/v1/courses/1/assignments" -> reply(request, """[
+                    {"id":10,"name":"先关闭","due_at":"$late","lock_at":"$early"},
+                    {"id":11,"name":"先截止","due_at":"$early","lock_at":"$late"},
+                    {"id":12,"name":"只有截止","due_at":"$early","lock_at":null},
+                    {"id":13,"name":"只有关闭","due_at":null,"lock_at":"$early"},
+                    {"id":14,"name":"只有开始","unlock_at":"$early"}
+                ]""")
+                else -> error("Unexpected path")
+            }
+        }
+        repository.syncAssignments()
+        val expected = Instant.parse(early).toEpochMilli()
+        val deadlines = db.assignments().allNow(account).associate { it.remoteId to it.dueAt }
+        assertEquals(mapOf("10" to expected, "11" to expected, "12" to expected, "13" to expected, "14" to null), deadlines)
+    }
+
     @Test fun `cached missing assignments stay hidden until Canvas clears the flag`(): Unit = runBlocking {
         val dao = db.assignments()
         val id = stableId(account, "canvas", "1", "10")

@@ -27,12 +27,14 @@ class CanvasApi(private val transport: JsonTransport) {
     ).map { obj ->
         val remoteId = obj.string("id") ?: throw SourceChangedException()
         val submission = obj["submission"] as? JsonObject
+        val dueAt = obj.string("due_at").toInstantMillis()
+        val lockAt = obj.string("lock_at").toInstantMillis()
         AssignmentEntity(
             id = stableId(accountId, "canvas", course.id, remoteId), accountId = accountId, source = "canvas",
             courseId = course.id, courseName = course.name, remoteId = remoteId,
             name = obj.string("name") ?: throw SourceChangedException(),
             descriptionHtml = obj.string("description").orEmpty(), url = obj.string("html_url").orEmpty(),
-            dueAt = obj.string("due_at").toInstantMillis(), published = obj["published"]?.let {
+            dueAt = listOfNotNull(dueAt, lockAt).minOrNull(), published = obj["published"]?.let {
                 (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull()
             } ?: true,
             submissionTypes = (obj["submission_types"] as? JsonArray)?.joinToString(",") {
