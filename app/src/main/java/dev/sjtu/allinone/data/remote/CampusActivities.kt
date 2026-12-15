@@ -29,7 +29,20 @@ internal data class CampusActivity(
     val address: String,
     val labor: String?,
     val detailFailed: Boolean = false,
+    val enrolled: Int? = null,
+    val capacity: Int? = null,
+    val firstCome: Boolean = false,
 ) {
+    val full get() = firstCome && capacity != null && enrolled != null && enrolled >= capacity
+    val quota: String get() = when {
+        capacity == null && enrolled == null -> "报名名额详见平台"
+        capacity == null -> "已报名 $enrolled 人 · 总名额未公布"
+        enrolled == null -> "名额 $capacity 人 · 已报名人数未知"
+        full -> "已报名 $enrolled / $capacity 人 · 已报满"
+        firstCome -> "已报名 $enrolled / $capacity 人 · 剩余 ${capacity - enrolled} 人"
+        enrolled >= capacity -> "已报名 $enrolled / $capacity 人 · 已达名额"
+        else -> "已报名 $enrolled / $capacity 人"
+    }
     val link: String get() {
         // The platform encodes a JSON string padded with spaces to a multiple of three.
         val raw = "\"$id\""
@@ -106,7 +119,9 @@ internal fun parseActivity(row: JsonObject, detail: JsonObject? = null): CampusA
             ?: row[key] as? JsonArray
         return (array?.getOrNull(index) as? JsonPrimitive)?.content?.asTime()
     }
-    val showWindow = (signup.int("method") ?: row.int("method")) !in listOf(2, 4, 6, 7)
+    val method = signup.int("method") ?: row.int("method")
+    val showWindow = method !in listOf(2, 4, 6, 7)
+    val external = !(signup.string("sign_up_url") ?: row.string("sign_up_url")).isNullOrBlank()
     return CampusActivity(
         row.string("id", "activity_id")?.takeIf { it.matches(Regex("[0-9]+")) } ?: throw SourceChangedException(),
         base.string("name") ?: row.string("name") ?: throw SourceChangedException(),
@@ -115,10 +130,17 @@ internal fun parseActivity(row: JsonObject, detail: JsonObject? = null): CampusA
         (0..1).mapNotNull { time("activity_time", it)?.toString()?.replace('T', ' ') }.joinToString(" 至 "),
         base.string("address") ?: row.string("address").orEmpty(),
         laborLabel(base) ?: laborLabel(row),
+        enrolled = (detail?.int("signed_up_num") ?: signup.int("signed_up_num") ?: row.int("signed_up_num"))
+            ?.takeIf { showWindow && !external && it >= 0 },
+        capacity = (signup.int("person_num") ?: row.int("person_num"))?.takeIf { showWindow && it > 0 },
+        firstCome = method == 3 && !external,
     )
 }
 
 internal data class ActivityPage(val items: List<CampusActivity>, val more: Boolean)
+
+internal fun shouldPrefetch(count: Int, lastVisible: Int, sparsePages: Int) =
+    sparsePages < 3 && count - lastVisible - 1 <= 8
 
 internal class CampusApi(private val client: okhttp3.OkHttpClient = okHttpClient(CookieJar.NO_COOKIES)) {
     private val host = CAMPUS_SITE.toHttpUrl().host
@@ -136,16 +158,21 @@ internal class CampusApi(private val client: okhttp3.OkHttpClient = okHttpClient
         }
     }
 
-    suspend fun page(token: String, page: Int, query: String): ActivityPage = coroutineScope {
+    suspend fun page(
+        token: String, page: Int, query: String,
+        onBatch: (List<CampusActivity>) -> Unit = {},
+    ): ActivityPage = coroutineScope {
         val size = 12
         val url = (CAMPUS_SITE + "api/v1/activity/list/home").toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString()).addQueryParameter("per_page", size.toString())
             .addQueryParameter("query", query).addQueryParameter("time_sort", "desc").build()
         val response = get(url, token)
         val rows = response.requiredData().requireArray().map { it.requireObject() }
-        val items = rows.chunked(3).flatMap { group ->
-            group.map { row -> async {
-                val item = parseActivity(row)
+        val now = LocalDateTime.now(campusZone)
+        val byActivity = rows.associateBy { parseActivity(it) }
+        val items = byActivity.keys.toList().ordered(now).chunked(4).flatMap { group ->
+            group.map { item -> async {
+                val row = byActivity.getValue(item)
                 if (item.labor != null) return@async item
                 try {
                     val detail = get((CAMPUS_SITE + "api/v1/activity/" + item.id + "?detail=1").toHttpUrl(), token)
@@ -156,9 +183,10 @@ internal class CampusApi(private val client: okhttp3.OkHttpClient = okHttpClient
                     if (error is AuthRequiredException || error is RateLimitException) throw error
                     item.copy(detailFailed = true)
                 }
-            } }.awaitAll()
+            } }.awaitAll().also(onBatch)
         }
-        ActivityPage(items, rows.isNotEmpty() && (response.int("total")?.let { page * size < it }
-            ?: (rows.size == size)))
+        val perPage = response.int("per_page")?.takeIf { it > 0 } ?: size
+        ActivityPage(items, rows.isNotEmpty() && (response.int("total")?.let { page * perPage < it }
+            ?: (rows.size == perPage)))
     }
 }

@@ -34,8 +34,44 @@ class CampusActivitiesTest {
             }
         }.page("fixture", 1, "劳动 & 公益")
         assertTrue(result.more)
-        assertEquals("2 学时", result.items.first().labor)
-        assertTrue(result.items.last().detailFailed)
+        assertEquals("2 学时", result.items.single { it.id == "123" }.labor)
+        assertTrue(result.items.single { it.id == "124" }.detailFailed)
+    }
+
+    @Test fun quotaUsesLatestDetailAndRecognizesFull() {
+        val list = obj("""{"id":1,"name":"活动","method":3,"signed_up_num":"7","person_num":10}""")
+        assertEquals("已报名 7 / 10 人 · 剩余 3 人", parseActivity(list).quota)
+        val detail = obj("""{"signed_up_num":12,"sign_up_info":{"person_num":"12"}}""")
+        assertEquals("已报名 12 / 12 人 · 已报满", parseActivity(list, detail).quota)
+        assertTrue(parseActivity(list, obj("""{"signed_up_num":11}""")).full)
+    }
+
+    @Test fun externalAndUnknownCountsAreNotZeroOrFull() {
+        val list = obj("""{"id":1,"name":"活动","method":3,"signed_up_num":5,"person_num":5}""")
+        val external = parseActivity(list, obj("""{"sign_up_info":{"sign_up_url":"https://example.org"}}"""))
+        assertNull(external.enrolled)
+        assertFalse(external.full)
+        assertEquals(5, external.capacity)
+        assertFalse(parseActivity(list, obj("""{"sign_up_info":{"method":1}}""")).full)
+        assertNull(parseActivity(list, obj("""{"sign_up_info":{"person_num":0}}""")).capacity)
+        assertNull(parseActivity(row).enrolled)
+    }
+
+    @Test fun sixMatchesPrefetchBeforeScrollingAndStopOnSparseResults() {
+        assertTrue(shouldPrefetch(6, 0, 0))
+        assertTrue(shouldPrefetch(12, 3, 0))
+        assertFalse(shouldPrefetch(12, 2, 0))
+        assertTrue(shouldPrefetch(0, -1, 2))
+        assertFalse(shouldPrefetch(0, -1, 3))
+    }
+
+    @Test fun batchesAppearBeforePageCompletes() = runBlocking {
+        val data = (1..9).joinToString(",") { """{"id":$it,"name":"劳动学时2"}""" }
+        val batches = mutableListOf<Int>()
+        val result = api { """{"code":200,"total":9,"data":[$data]}""" }
+            .page("fixture", 1, "劳动 & 公益") { batches.add(it.size) }
+        assertEquals(listOf(4, 4, 1), batches)
+        assertFalse(result.more)
     }
 
     @Test(expected = AuthRequiredException::class)

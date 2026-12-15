@@ -23,8 +23,10 @@ private fun campusToken() = CookieManager.getInstance().getCookie(CAMPUS_SITE)
     ?.substringAfter('=')?.takeIf { it.isNotBlank() }
 
 @Composable
-internal fun CampusScreen() {
-    val api = remember { CampusApi() }
+internal fun CampusScreen(
+    api: CampusApi = remember { CampusApi() },
+    session: () -> String? = ::campusToken,
+) {
     var web by remember { mutableStateOf<String?>(null) }
     var blocked by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
@@ -34,6 +36,7 @@ internal fun CampusScreen() {
     var page by remember { mutableIntStateOf(1) }
     var attempt by remember { mutableIntStateOf(0) }
     var more by remember { mutableStateOf(false) }
+    var sparsePages by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(LocalDateTime.now(campusZone)) }
@@ -41,6 +44,7 @@ internal fun CampusScreen() {
     fun refresh() {
         loading = true
         more = false
+        sparsePages = 0
         page = 1
         query = input.trim()
         attempt++
@@ -56,16 +60,19 @@ internal fun CampusScreen() {
         loading = true
         error = null
         try {
-            val token = campusToken() ?: throw AuthRequiredException()
+            val token = session() ?: throw AuthRequiredException()
             if (page == 1) {
                 rows = emptyList()
-                list.scrollToItem(0)
             }
-            val result = api.page(token, page, query)
-            if (campusToken() != token) throw AuthRequiredException()
-            rows = (rows + result.items).distinctBy { it.id }
-            more = result.more
-
+            val before = rows.size
+            val result = api.page(token, page, query) { batch ->
+                if (session() != token) throw AuthRequiredException()
+                // Append in page order so earlier cards never jump as details arrive.
+                rows = (rows + batch).distinctBy { it.id }
+            }
+            if (session() != token) throw AuthRequiredException()
+            more = result.more && rows.size > before
+            sparsePages = if (rows.drop(before).any { it.labor != null }) 0 else sparsePages + 1
         } catch (_: AuthRequiredException) {
             rows = emptyList()
             error = "请先在校园活动平台完成 jAccount 登录，再返回查询。"
@@ -73,6 +80,11 @@ internal fun CampusScreen() {
             error = if (e is RateLimitException) e.message else "活动查询失败，请重试或打开校园活动平台。"
         } finally {
             loading = false
+        }
+    }
+    LaunchedEffect(laborOnly, attempt) {
+        if (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0) {
+            list.scrollToItem(0)
         }
     }
     val url = web
@@ -95,12 +107,25 @@ internal fun CampusScreen() {
         return
     }
 
-    val visible = rows.filter { !laborOnly || it.labor != null }.ordered(now)
+    val visible = remember(rows, laborOnly) { if (laborOnly) rows.filter { it.labor != null } else rows }
+    val nearEnd by remember(visible.size, laborOnly, sparsePages) {
+        derivedStateOf {
+            shouldPrefetch(visible.size, list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1,
+                if (laborOnly) sparsePages else 0)
+        }
+    }
+    fun nextPage() {
+        loading = true
+        page++
+    }
+    LaunchedEffect(nearEnd, more, loading, error) {
+        if (nearEnd && more && !loading && error == null) nextPage()
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(input, { input = it }, Modifier.weight(1f), singleLine = true,
                 placeholder = { Text("活动关键词") })
-            Button(onClick = { refresh() }, enabled = !loading) {
+            Button(onClick = { refresh() }, enabled = !loading || input.trim() != query) {
                 Text(if (input.trim() == query) "刷新" else "查询")
             }
         }
@@ -109,7 +134,7 @@ internal fun CampusScreen() {
             FilterChip(!laborOnly, { laborOnly = false }, { Text("全部") })
             TextButton(onClick = { web = CAMPUS_SITE }) { Text("活动平台") }
         }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (loading && rows.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let {
             Text(it, color = MaterialTheme.colorScheme.error)
             Button(onClick = { web = CAMPUS_SITE }) { Text("打开平台登录") }
@@ -130,6 +155,8 @@ internal fun CampusScreen() {
                         Text(listOfNotNull(item.labor?.let { "劳动 $it" }, item.status(now)).joinToString("  ·  "),
                             color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                         Text(item.title, style = MaterialTheme.typography.titleMedium)
+                        Text(item.quota, style = MaterialTheme.typography.titleSmall,
+                            color = if (item.full) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                         Text("报名开始  " + (item.start?.toString()?.replace('T', ' ') ?: "详见平台"))
                         Text("报名截止  " + (item.end?.toString()?.replace('T', ' ') ?: "详见平台"))
                         if (item.schedule.isNotBlank()) Text("活动  " + item.schedule, style = MaterialTheme.typography.bodySmall)
@@ -138,8 +165,11 @@ internal fun CampusScreen() {
                     }
                 }
             }
-            if (more && !loading && error == null) item {
-                OutlinedButton(onClick = { loading = true; page++ }, modifier = Modifier.fillMaxWidth()) { Text("加载更多活动") }
+            if (loading && rows.isNotEmpty()) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (more && !loading && error == null && laborOnly && sparsePages >= 3) item {
+                OutlinedButton(onClick = { sparsePages = 0; nextPage() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("连续三页未找到劳动学时，继续查询")
+                }
             }
         }
     }
