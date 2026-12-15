@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Event
+import dev.sjtu.allinone.ui.CampusScreen
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -135,7 +137,7 @@ fun MainApp(viewModel: MainViewModel, initialCourseId: String?, initialAssignmen
             viewModel.consumeMessage()
         }
     }
-    val titles = listOf("课表", "作业", "教室", "学业")
+    val titles = listOf("课表", "作业", "教室", "学业", "第二课堂")
     Scaffold(
         topBar = {
             Column {
@@ -157,7 +159,7 @@ fun MainApp(viewModel: MainViewModel, initialCourseId: String?, initialAssignmen
         bottomBar = {
             NavigationBar {
                 val icons = listOf(Icons.Default.CalendarMonth, Icons.Default.Assignment,
-                    Icons.Default.MeetingRoom, Icons.Default.School)
+                    Icons.Default.MeetingRoom, Icons.Default.School, Icons.Default.Event)
                 titles.forEachIndexed { index, title ->
                     NavigationBarItem(selected = tab == index, onClick = { tab = index },
                         icon = { Icon(icons[index], contentDescription = title) }, label = { Text(title) })
@@ -171,7 +173,8 @@ fun MainApp(viewModel: MainViewModel, initialCourseId: String?, initialAssignmen
                 0 -> TimetableScreen(viewModel, initialCourseId, timetableSettingsExpanded)
                 1 -> AssignmentScreen(viewModel, initialAssignmentId)
                 2 -> RoomScreen(viewModel)
-                else -> AcademicScreen(viewModel)
+                3 -> AcademicScreen(viewModel)
+                else -> CampusScreen()
             }
         }
     }
@@ -179,7 +182,7 @@ fun MainApp(viewModel: MainViewModel, initialCourseId: String?, initialAssignmen
         SyncCenterDialog(syncStates, onDismiss = { showSyncCenter = false },
             onSchoolLogin = { login(LoginActivity.SOURCE_SCHOOL) },
             onCanvasLogin = { login(LoginActivity.SOURCE_CANVAS) },
-            onLogout = { viewModel.logout(); showSyncCenter = false },
+            onLogout = { tab = 0; viewModel.logout(); showSyncCenter = false },
             onCheckUpdate = { showSyncCenter = false; updateRequests++ })
     }
     AppUpdateDialog(updateRequests)

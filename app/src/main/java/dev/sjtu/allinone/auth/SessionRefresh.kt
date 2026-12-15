@@ -39,12 +39,17 @@ internal fun loginWebView(
     settings.safeBrowsingEnabled = true
     CookieManager.getInstance().setAcceptCookie(true)
     CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
-    val targetHost = if (source == SOURCE_CANVAS) "oc.sjtu.edu.cn" else "j.sjtu.edu.cn"
+    val targetHost = when (source) {
+        "campus" -> "activity.sjtu.edu.cn"
+        SOURCE_CANVAS -> "oc.sjtu.edu.cn"
+        else -> "j.sjtu.edu.cn"
+    }
+    val allowed = if (source == "campus") setOf(targetHost, "jaccount.sjtu.edu.cn") else trustedHosts
     webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame) return false
             val url = request.url
-            val trusted = url.scheme == "https" && url.host in trustedHosts
+            val trusted = url.scheme == "https" && url.host in allowed
             if (!trusted) onBlocked()
             return !trusted
         }
