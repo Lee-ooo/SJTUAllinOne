@@ -95,13 +95,7 @@ class CourseWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_semester, "$year · 学期$semester")
             views.setTextViewText(R.id.widget_date, "${today.monthValue}.${today.dayOfMonth} 周${weekdayName(today.dayOfWeek.value)}")
             val profile = container.db.courses().semesterNow(container.activeAccount, year, semester)
-            val fullStatus = widgetCacheStatus(profile, System.currentTimeMillis())
-            val status = if (!compact) fullStatus else when {
-                profile == null -> ""
-                profile.importedAt == null -> "未导入课表"
-                fullStatus.isNotEmpty() -> "课表较旧"
-                else -> ""
-            }
+            val status = widgetCacheStatus(profile, compact)
             views.setTextViewText(R.id.widget_status, status)
             views.setTextColor(R.id.widget_status, secondary)
             views.setTextViewTextSize(R.id.widget_status, android.util.TypedValue.COMPLEX_UNIT_SP, (if (compact) 9f else 10f) * settings.fontScale)

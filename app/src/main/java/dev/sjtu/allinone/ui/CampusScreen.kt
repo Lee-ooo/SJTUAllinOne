@@ -31,7 +31,7 @@ internal fun CampusScreen(
     var blocked by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
-    var laborOnly by remember { mutableStateOf(true) }
+    var filter by remember { mutableStateOf(ActivityFilter()) }
     var rows by remember { mutableStateOf(emptyList<CampusActivity>()) }
     var page by remember { mutableIntStateOf(1) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -41,6 +41,11 @@ internal fun CampusScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(LocalDateTime.now(campusZone)) }
     val list = rememberLazyListState()
+    fun selectFilter(value: ActivityFilter) {
+        if (filter == value) return
+        filter = value
+        sparsePages = 0
+    }
     fun refresh() {
         loading = true
         more = false
@@ -72,7 +77,7 @@ internal fun CampusScreen(
             }
             if (session() != token) throw AuthRequiredException()
             more = result.more && rows.size > before
-            sparsePages = if (rows.drop(before).any { it.labor != null }) 0 else sparsePages + 1
+            sparsePages = if (rows.drop(before).any { filter.matches(it, now) }) 0 else sparsePages + 1
         } catch (_: AuthRequiredException) {
             rows = emptyList()
             error = "请先在校园活动平台完成 jAccount 登录，再返回查询。"
@@ -82,7 +87,7 @@ internal fun CampusScreen(
             loading = false
         }
     }
-    LaunchedEffect(laborOnly, attempt) {
+    LaunchedEffect(filter, attempt) {
         if (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0) {
             list.scrollToItem(0)
         }
@@ -107,11 +112,10 @@ internal fun CampusScreen(
         return
     }
 
-    val visible = remember(rows, laborOnly) { if (laborOnly) rows.filter { it.labor != null } else rows }
-    val nearEnd by remember(visible.size, laborOnly, sparsePages) {
+    val visible = remember(rows, filter, now) { rows.filter { filter.matches(it, now) } }
+    val nearEnd by remember(visible.size, sparsePages) {
         derivedStateOf {
-            shouldPrefetch(visible.size, list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1,
-                if (laborOnly) sparsePages else 0)
+            shouldPrefetch(visible.size, list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1, sparsePages)
         }
     }
     fun nextPage() {
@@ -129,9 +133,13 @@ internal fun CampusScreen(
                 Text(if (input.trim() == query) "刷新" else "查询")
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(laborOnly, { laborOnly = true }, { Text("有劳动学时") })
-            FilterChip(!laborOnly, { laborOnly = false }, { Text("全部") })
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(!filter.laborOnly && !filter.availableOnly,
+                { selectFilter(ActivityFilter(laborOnly = false)) }, { Text("全部") })
+            FilterChip(filter.laborOnly, { selectFilter(filter.copy(laborOnly = !filter.laborOnly)) },
+                { Text("有劳动学时") })
+            FilterChip(filter.availableOnly, { selectFilter(filter.copy(availableOnly = !filter.availableOnly)) },
+                { Text("有名额") })
             TextButton(onClick = { web = CAMPUS_SITE }) { Text("活动平台") }
         }
         if (loading && rows.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -142,12 +150,16 @@ internal fun CampusScreen(
         if (rows.isNotEmpty() || (!loading && error == null)) {
             val missing = rows.count { it.detailFailed }
             Text("已查 ${rows.size} 项 · 显示 ${visible.size} 项" +
-                if (missing > 0) " · $missing 项详情未能读取" else " · 学时以平台为准",
+                if (missing > 0) " · $missing 项详情未能读取" else " · 学时和名额以平台为准",
                 style = MaterialTheme.typography.bodySmall)
         }
         LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (visible.isEmpty() && !loading && error == null) item {
-                Text(if (laborOnly) "已查活动中未识别到劳动学时，可查看全部活动。" else "未找到活动")
+                Text(when {
+                    filter.availableOnly -> "已查活动中没有符合条件且确认有余位的活动，可取消“有名额”查看。"
+                    filter.laborOnly -> "已查活动中未识别到劳动学时，可查看全部活动。"
+                    else -> "未找到活动"
+                })
             }
             items(visible, key = { it.id }) { item ->
                 Card(onClick = { web = item.link }, modifier = Modifier.fillMaxWidth()) {
@@ -166,9 +178,9 @@ internal fun CampusScreen(
                 }
             }
             if (loading && rows.isNotEmpty()) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            if (more && !loading && error == null && laborOnly && sparsePages >= 3) item {
+            if (more && !loading && error == null && sparsePages >= 3) item {
                 OutlinedButton(onClick = { sparsePages = 0; nextPage() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("连续三页未找到劳动学时，继续查询")
+                    Text("连续三页未找到符合条件的活动，继续查询")
                 }
             }
         }

@@ -78,7 +78,7 @@ class WidgetHostTest {
                     } == true
                 }
                 scenario.onActivity {
-                    assertTrue(view.findViewById<TextView>(R.id.widget_status).text.contains("超过30天"))
+                    assertEquals(android.view.View.GONE, view.findViewById<TextView>(R.id.widget_status).visibility)
                     assertEquals("还有 4 门课程", view.findViewById<TextView>(R.id.widget_overflow).text.toString())
                     assertEquals(android.view.View.VISIBLE, view.findViewById<TextView>(R.id.widget_overflow).visibility)
                     val list = view.findViewById<android.widget.LinearLayout>(R.id.widget_course_rows)
@@ -130,6 +130,7 @@ class WidgetHostTest {
                         view.findViewById<android.widget.LinearLayout>(R.id.widget_course_rows).getChildAt(0)?.findViewById<TextView>(R.id.course_meta)?.visibility == android.view.View.GONE
                 }
                 scenario.onActivity {
+                    assertEquals(android.view.View.GONE, view.findViewById<TextView>(R.id.widget_status).visibility)
                     val info = manager.getAppWidgetInfo(id)
                     assertEquals(2, info.targetCellWidth)
                     assertEquals(2, info.targetCellHeight)

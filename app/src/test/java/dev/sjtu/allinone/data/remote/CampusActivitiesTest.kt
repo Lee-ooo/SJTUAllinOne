@@ -57,6 +57,20 @@ class CampusActivitiesTest {
         assertNull(parseActivity(row).enrolled)
     }
 
+    @Test fun availableFilterRequiresKnownVacanciesAndExcludesClosedRegistration() {
+        val filter = ActivityFilter(laborOnly = false, availableOnly = true)
+        val item = parseActivity(row).copy(enrolled = 0, capacity = 5)
+        assertTrue(filter.matches(item, now))
+        assertTrue(filter.matches(item.copy(firstCome = true, enrolled = 4), now.minusHours(1)))
+        assertFalse(filter.matches(item.copy(enrolled = 5), now))
+        assertFalse(filter.matches(item.copy(firstCome = true, enrolled = 6), now))
+        assertFalse(filter.matches(item.copy(capacity = null), now))
+        assertFalse(filter.matches(item.copy(enrolled = null), now))
+        assertFalse(filter.matches(item.copy(end = now), now))
+        assertFalse(filter.copy(laborOnly = true).matches(item, now))
+        assertTrue(filter.copy(laborOnly = true).matches(item.copy(labor = "1 学时"), now))
+    }
+
     @Test fun sixMatchesPrefetchBeforeScrollingAndStopOnSparseResults() {
         assertTrue(shouldPrefetch(6, 0, 0))
         assertTrue(shouldPrefetch(12, 3, 0))

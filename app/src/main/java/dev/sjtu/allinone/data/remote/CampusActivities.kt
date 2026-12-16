@@ -58,6 +58,15 @@ internal data class CampusActivity(
     }
 }
 
+internal data class ActivityFilter(val laborOnly: Boolean = true, val availableOnly: Boolean = false) {
+    fun matches(item: CampusActivity, now: LocalDateTime): Boolean {
+        if (laborOnly && item.labor == null) return false
+        if (!availableOnly) return true
+        return item.enrolled != null && item.capacity != null && item.enrolled < item.capacity &&
+            (item.end == null || now < item.end)
+    }
+}
+
 internal fun List<CampusActivity>.ordered(now: LocalDateTime) = sortedWith(
     compareBy<CampusActivity> {
         when (it.status(now)) {

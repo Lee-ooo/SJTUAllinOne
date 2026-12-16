@@ -33,13 +33,14 @@ class AssignmentReminderTest {
         assertFalse(assignment.copy(workflowState = "graded", submittedAt = 123, redoRequest = true).isDone())
     }
 
-    @Test fun `widget cache warns at thirty days and preserves manual-only state`() {
-        val now = 60L * 24 * 60 * 60 * 1000
-        val profile = SemesterEntity("account", "2026-2027", 1, 0, now)
-        assertEquals("", widgetCacheStatus(profile, now))
-        assertTrue(widgetCacheStatus(profile.copy(importedAt = now / 2), now).contains("超过30天"))
-        assertEquals("", widgetCacheStatus(profile.copy(importedAt = now / 2 + 1), now))
-        assertTrue(widgetCacheStatus(profile.copy(importedAt = null), now).contains("仅本地"))
-        assertTrue(widgetCacheStatus(null, now).contains("设置学期"))
+    @Test fun `widget only shows setup and import hints regardless of timetable age`() {
+        val profile = SemesterEntity("account", "2026-2027", 1, 0, importedAt = 0L)
+        assertEquals("", widgetCacheStatus(profile, compact = false))
+        assertEquals("", widgetCacheStatus(profile, compact = true))
+        val local = profile.copy(importedAt = null)
+        assertEquals("仅本地课表 · 未导入", widgetCacheStatus(local, compact = false))
+        assertEquals("未导入课表", widgetCacheStatus(local, compact = true))
+        assertEquals("请先设置学期", widgetCacheStatus(null, compact = false))
+        assertEquals("", widgetCacheStatus(null, compact = true))
     }
 }
